@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz Multiplayer em Rede</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #f4f4f9; }
+        .card { background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        .placar { display: flex; justify-content: space-between; background: #222; color: white; padding: 12px 20px; border-radius: 8px; margin-bottom: 20px; font-weight: bold; }
+        .opcao { display: block; width: 100%; padding: 12px; margin: 10px 0; font-size: 16px; cursor: pointer; border: 2px solid #ddd; border-radius: 6px; background: #fff; text-align: left; }
+        .opcao:hover:not(:disabled) { background: #eef2ff; border-color: #4f46e5; }
+        .opcao:disabled { opacity: 0.6; cursor: not-allowed; }
+        .status { padding: 12px; border-radius: 6px; background: #e0e7ff; color: #1e1b4b; font-weight: 500; margin-bottom: 15px; }
+        .alerta { background: #fee2e2; color: #991b1b; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h2 id="titulo-jogador">Conectando ao servidor...</h2>
+        <div class="placar" id="placar">Aguardando jogadores...</div>
+        <div class="status" id="status">Estabelecendo conexão WebSocket...</div>
+        
+        <div id="area-jogo" style="display: none;">
+            <h3 id="texto-pergunta"></h3>
+            <div id="lista-opcoes"></div>
+        </div>
+    </div>
+
+    <script>
+        // Conecta automaticamente no IP/domínio que abriu a página
+        const ws = new WebSocket(`ws://${window.location.host}`);
+
+        const elTitulo = document.getElementById('titulo-jogador');
+        const elPlacar = document.getElementById('placar');
+        const elStatus = document.getElementById('status');
+        const elAreaJogo = document.getElementById('area-jogo');
+        const elPergunta = document.getElementById('texto-pergunta');
+        const elOpcoes = document.getElementById('lista-opcoes');
+
+        function atualizarPlacar(placar) {
+            if (!placar || placar.length === 0) return;
+            elPlacar.innerHTML = placar.map(p => `<span>${p.nome}: ${p.pontos} pts</span>`).join('');
+        }
+
+        function travarBotoes(travar) {
+            document.querySelectorAll('.opcao').forEach(btn => btn.disabled = travar);
+        }
+
+        ws.onmessage = (event) => {
+            const dados = JSON.parse(event.data);
+            elStatus.classList.remove('alerta');
+
+            switch (dados.tipo) {
+                case 'BEM_VINDO':
+                    elTitulo.innerText = `Você é o ${dados.nome}`;
+                    break;
+
+                case 'INFO':
+                    elStatus.innerText = dados.mensagem;
+                    break;
+
+                case 'NOVA_PERGUNTA':
+                    atualizarPlacar(dados.placar);
+                    elStatus.innerText = `Pergunta ${dados.numero} de ${dados.total} — Seja rápido!`;
+                    elAreaJogo.style.display = 'block';
+                    elPergunta.innerText = dados.pergunta;
+                    elOpcoes.innerHTML = '';
+
+                    dados.opcoes.forEach((texto, index) => {
+                        const btn = document.createElement('button');
+                        btn.className = 'opcao';
+                        btn.innerText = texto;
+                        btn.onclick = () => {
+                            ws.send(JSON.stringify({ tipo: 'RESPOSTA', indiceOpcao: index }));
+                            travarBotoes(true); // Evita duplo clique do mesmo jogador
+                        };
+                        elOpcoes.appendChild(btn);
+                    });
+                    break;
+
+                case 'ACERTO':
+                    travarBotoes(true);
+                    atualizarPlacar(dados.placar);
+                    elStatus.innerText = `⚡ ${dados.vencedorRodada} acertou primeiro e ganhou 10 pontos!`;
+                    break;
+
+                case 'ERRO_RESPOSTA':
+                    elStatus.innerText = dados.mensagem;
+                    elStatus.classList.add('alerta');
+                    break;
+
+                case 'FIM_JOGO':
+                    elAreaJogo.style.display = 'none';
+                    atualizarPlacar(dados.placar);
+                    const vencedor = dados.placar.reduce((a, b) => a.pontos > b.pontos ? a : b);
+                    elStatus.innerText = `🏆 Fim de jogo! Vencedor: ${vencedor.nome} (${vencedor.pontos} pts). Atualize a página para jogar novamente.`;
+                    break;
+
+                case 'DESCONEXAO':
+                case 'ERRO':
+                    elAreaJogo.style.display = 'none';
+                    elStatus.innerText = dados.mensagem;
+                    elStatus.classList.add('alerta');
+                    break;
+            }
+        };
+
+        ws.onclose = () => {
+            elAreaJogo.style.display = 'none';
+            elStatus.innerText = 'Conexão perdida com o servidor.';
+            elStatus.classList.add('alerta');
+        };
+    </script>
+</body>
+</html>
